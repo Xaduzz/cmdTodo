@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+
+TODO_FILE="${TODO_FILE:-$HOME/.todo.txt}"
+
+# Colors
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+CYAN='\033[0;36m'
+BOLD='\033[1m'
+DIM='\033[2m'
+RESET='\033[0m'
+
+# Ensure file exists
+touch "$TODO_FILE"
+
+usage() {
+  echo -e ""
+  echo -e "${BOLD}todo${RESET} — a simple personal task manager"
+  echo -e ""
+  echo -e "${BOLD}USAGE${RESET}"
+  echo -e "  todo [flag] [arguments]"
+  echo -e ""
+  echo -e "${BOLD}FLAGS${RESET}"
+  echo -e "  ${CYAN}-h${RESET}             Show this help message"
+  echo -e "  ${CYAN}-l${RESET}             List all tasks"
+  echo -e "  ${CYAN}-e${RESET}             Edit the todo file directly in \$EDITOR"
+  echo -e "  ${CYAN}--add  <task>${RESET}  Add a new task"
+  echo -e "  ${CYAN}--done <id>${RESET}    Mark a task as done"
+  echo -e "  ${CYAN}--remove <id>${RESET}  Remove a task by its number"
+  echo -e ""
+  echo -e "${BOLD}EXAMPLES${RESET}"
+  echo -e "  todo --add \"Fix login bug\""
+  echo -e "  todo -l"
+  echo -e "  todo --done 2"
+  echo -e "  todo --remove 3"
+  echo -e ""
+  echo -e "${DIM}Tasks are stored in: $TODO_FILE${RESET}"
+  echo -e ""
+}
+
+count_lines() {
+  local file="$1"
+  local n=0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -n "$line" ]] && ((n++))
+  done < "$file"
+  echo "$n"
+}
+
+list_tasks() {
+  local total
+  total=$(count_lines "$TODO_FILE")
+
+  if [[ "$total" -eq 0 ]]; then
+    echo -e "\n${DIM}  No tasks yet. Add one with:${RESET} todo --add \"Your task\"\n"
+    return
+  fi
+
+  echo -e ""
+  echo -e "  ${BOLD}Your tasks${RESET} ${DIM}($TODO_FILE)${RESET}"
+  echo -e "  ${DIM}─────────────────────────────────────${RESET}"
+
+  local i=1
+  local done_count=0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -z "$line" ]] && continue
+    if [[ "$line" == DONE:* ]]; then
+      echo -e "  ${DIM}${i}.  ✓  ${line#DONE: }${RESET}"
+      ((done_count++))
+    else
+      echo -e "  ${CYAN}${i}.${RESET}  ${line}"
+    fi
+    ((i++))
+  done < "$TODO_FILE"
+
+  local open_count=$(( total - done_count ))
+
+  echo -e "  ${DIM}─────────────────────────────────────${RESET}"
+  echo -e "  ${GREEN}${open_count} open${RESET}  ${DIM}·  ${done_count} done  ·  ${total} total${RESET}"
+  echo -e ""
+}
+
+add_task() {
+  local task="$1"
+  if [[ -z "$task" ]]; then
+    echo -e "${RED}Error:${RESET} Please provide a task. Example: todo --add \"Buy milk\""
+    exit 1
+  fi
+  echo "$task" >> "$TODO_FILE"
+  local count
+  count=$(count_lines "$TODO_FILE")
+  echo -e "${GREEN}Added${RESET} [${count}] $task"
+}
+
+mark_done() {
+  local id="$1"
+  if [[ -z "$id" || ! "$id" =~ ^[0-9]+$ ]]; then
+    echo -e "${RED}Error:${RESET} Please provide a valid task number. Example: todo --done 2"
+    exit 1
+  fi
+
+  local total
+  total=$(count_lines "$TODO_FILE")
+
+  if [[ "$id" -lt 1 || "$id" -gt "$total" ]]; then
+    echo -e "${RED}Error:${RESET} Task #${id} not found. You have ${total} task(s)."
+    exit 1
+  fi
+
+  local line
+  line=$(sed -n "${id}p" "$TODO_FILE")
+
+  if [[ "$line" == DONE:* ]]; then
+    echo -e "${YELLOW}Already marked as done:${RESET} ${line#DONE: }"
+    exit 0
+  fi
+
+  sed -i "${id}s|.*|DONE: ${line}|" "$TODO_FILE"
+  echo -e "${GREEN}Done:${RESET} $line"
+}
+
+remove_task() {
+  local id="$1"
+  if [[ -z "$id" || ! "$id" =~ ^[0-9]+$ ]]; then
+    echo -e "${RED}Error:${RESET} Please provide a valid task number. Example: todo --remove 2"
+    exit 1
+  fi
+
+  local total
+  total=$(count_lines "$TODO_FILE")
+
+  if [[ "$id" -lt 1 || "$id" -gt "$total" ]]; then
+    echo -e "${RED}Error:${RESET} Task #${id} not found. You have ${total} task(s)."
+    exit 1
+  fi
+
+  local line
+  line=$(sed -n "${id}p" "$TODO_FILE")
+  sed -i "${id}d" "$TODO_FILE"
+  echo -e "${RED}Removed:${RESET} $line"
+}
+
+edit_tasks() {
+  local editor="${EDITOR:-nano}"
+  "$editor" "$TODO_FILE"
+}
+
+# --- Entry point ---
+
+if [[ $# -eq 0 ]]; then
+  list_tasks
+  exit 0
+fi
+
+case "$1" in
+  -h|--help)
+    usage
+    ;;
+  -l|--list)
+    list_tasks
+    ;;
+  -e|--edit)
+    edit_tasks
+    ;;
+  --add)
+    shift
+    add_task "$*"
+    ;;
+  --done)
+    shift
+    mark_done "$1"
+    ;;
+  --remove)
+    shift
+    remove_task "$1"
+    ;;
+  *)
+    echo -e "${RED}Unknown flag:${RESET} $1"
+    echo -e "Run ${CYAN}todo -h${RESET} to see available commands."
+    exit 1
+    ;;
+esac
